@@ -6,6 +6,7 @@ Part of the **PICXY Suite** (`Media`) — a 100% native minimalist Android app c
 - **Liquid Glass UI** powered by [Kyant0/AndroidLiquidGlass](https://github.com/Kyant0/AndroidLiquidGlass) + new PICXY color palette (`#080808` → `#F4F4F0`)
 - Bundled **Inter** typography + 100% official **Tabler Icons**
 - **MP4 / MP3 / M4A support**: pick any video or audio file with the native document picker
+- **Live progress + cancel** on every operation (cut / compress / extract)
 - **Cut (trim)**: frame-accurate start/end cutting with `MediaExtractor` + `MediaMuxer` (stream copy, lossless)
 - **Compress**: re-encode video to `H.264` at reduced resolution & bitrate with `MediaCodec`
 - **Extract audio**: pull the audio track out of any video into a standalone `.m4a`

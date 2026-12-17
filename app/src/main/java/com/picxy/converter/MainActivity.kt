@@ -38,6 +38,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -59,6 +60,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.concurrent.CancellationException
+import java.util.concurrent.atomic.AtomicBoolean
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.nio.ByteBuffer
@@ -156,7 +159,7 @@ private fun publish(context: Context, file: File, displayName: String, mime: Str
     }
 }
 
-private fun copyTrim(context: Context, src: Uri, startMs: Long, endMs: Long, isVideo: Boolean): String {
+private fun copyTrim(context: Context, src: Uri, startMs: Long, endMs: Long, isVideo: Boolean, onProgress: (Float) -> Unit = {}, isCanceled: () -> Boolean = { false }): String {
     val ext = if (isVideo) "mp4" else "m4a"
     val mime = if (isVideo) "video/mp4" else "audio/mp4"
     val outFile = File(context.cacheDir, "trim_${System.currentTimeMillis()}.$ext")
@@ -180,11 +183,14 @@ private fun copyTrim(context: Context, src: Uri, startMs: Long, endMs: Long, isV
     val buffer = ByteBuffer.allocate(maxBytes)
     val info = MediaCodec.BufferInfo()
     extractor.seekTo(startMs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
+    var wasCanceled = false
     while (true) {
+        if (isCanceled()) { wasCanceled = true; break }
         val sampleSize = extractor.readSampleData(buffer, 0)
         if (sampleSize < 0) break
         val sampleTime = extractor.sampleTime
         if (sampleTime > endMs * 1000) break
+        onProgress(ConverterLogic.progressPercent(sampleTime, startMs, endMs) / 100f)
         if (sampleTime >= startMs * 1000) {
             val track = extractor.sampleTrackIndex
             trackMap[track]?.let { outTrack ->
@@ -200,10 +206,11 @@ private fun copyTrim(context: Context, src: Uri, startMs: Long, endMs: Long, isV
     muxer.stop()
     muxer.release()
     extractor.release()
-    return publish(context, outFile, "PICXY_Trim_${System.currentTimeMillis()}.$ext", mime, isVideo)
+    if (wasCanceled) throw CancellationException("canceled")
+    return publish(context, outFile, ConverterLogic.outputFileName("Trim", System.currentTimeMillis(), ext), mime, isVideo)
 }
 
-private fun extractAudio(context: Context, src: Uri): String {
+private fun extractAudio(context: Context, src: Uri, durationMs: Long, onProgress: (Float) -> Unit = {}, isCanceled: () -> Boolean = { false }): String {
     val outFile = File(context.cacheDir, "audio_${System.currentTimeMillis()}.m4a")
     val extractor = MediaExtractor()
     extractor.setDataSource(context, src, null)
@@ -222,9 +229,12 @@ private fun extractAudio(context: Context, src: Uri): String {
     muxer.start()
     val buffer = ByteBuffer.allocate(1024 * 1024)
     val info = MediaCodec.BufferInfo()
+    var wasCanceled = false
     while (true) {
+        if (isCanceled()) { wasCanceled = true; break }
         val size = extractor.readSampleData(buffer, 0)
         if (size < 0) break
+        onProgress(ConverterLogic.progressPercentOfDuration(extractor.sampleTime, durationMs) / 100f)
         info.offset = 0
         info.size = size
         info.presentationTimeUs = extractor.sampleTime
@@ -235,10 +245,11 @@ private fun extractAudio(context: Context, src: Uri): String {
     muxer.stop()
     muxer.release()
     extractor.release()
-    return publish(context, outFile, "PICXY_Audio_${System.currentTimeMillis()}.m4a", "audio/mp4", false)
+    if (wasCanceled) throw CancellationException("canceled")
+    return publish(context, outFile, ConverterLogic.outputFileName("Audio", System.currentTimeMillis(), "m4a"), "audio/mp4", false)
 }
 
-private fun compressVideo(context: Context, src: Uri, isVideo: Boolean): String {
+private fun compressVideo(context: Context, src: Uri, isVideo: Boolean, durationMs: Long, onProgress: (Float) -> Unit = {}, isCanceled: () -> Boolean = { false }): String {
     require(isVideo) { "Compress is for video files" }
     val outFile = File(context.cacheDir, "compress_${System.currentTimeMillis()}.mp4")
     val extractor = MediaExtractor()
@@ -291,7 +302,9 @@ private fun compressVideo(context: Context, src: Uri, isVideo: Boolean): String 
     val audioBuf = ByteBuffer.allocate(1024 * 1024)
     val audioInfo = MediaCodec.BufferInfo()
 
+    var wasCanceled = false
     while (!outputDone) {
+        if (isCanceled()) { wasCanceled = true; break }
         if (!inputDone) {
             val inIndex = decoder.dequeueInputBuffer(10_000)
             if (inIndex >= 0) {
@@ -302,6 +315,7 @@ private fun compressVideo(context: Context, src: Uri, isVideo: Boolean): String 
                     inputDone = true
                 } else {
                     decoder.queueInputBuffer(inIndex, 0, size, extractor.sampleTime, 0)
+                    onProgress(ConverterLogic.progressPercentOfDuration(extractor.sampleTime, durationMs) * 0.9f / 100f)
                     extractor.advance()
                 }
             }
@@ -334,7 +348,8 @@ private fun compressVideo(context: Context, src: Uri, isVideo: Boolean): String 
     }
 
     // copy audio samples (timestamps already aligned to the same timeline)
-    if (audioTrack >= 0 && audioOutTrack >= 0 && muxerStarted) {
+    if (!wasCanceled && audioTrack >= 0 && audioOutTrack >= 0 && muxerStarted) {
+        onProgress(0.95f)
         extractor.selectTrack(audioTrack)
         extractor.seekTo(0, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
         while (true) {
@@ -358,7 +373,8 @@ private fun compressVideo(context: Context, src: Uri, isVideo: Boolean): String 
     encoder.stop()
     encoder.release()
     extractor.release()
-    return publish(context, outFile, "PICXY_Compressed_${System.currentTimeMillis()}.mp4", "video/mp4", true)
+    if (wasCanceled) throw CancellationException("canceled")
+    return publish(context, outFile, ConverterLogic.outputFileName("Compressed", System.currentTimeMillis(), "mp4"), "video/mp4", true)
 }
 
 private var cachedVideoTrack = -1
@@ -377,6 +393,8 @@ fun ConverterApp() {
     var status by remember { mutableStateOf("") }
     var startSec by remember { mutableStateOf("0") }
     var endSec by remember { mutableStateOf("") }
+    var progress by remember { mutableStateOf<Float?>(null) }
+    val canceled = remember { AtomicBoolean(false) }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u ->
         if (u != null) {
@@ -387,19 +405,24 @@ fun ConverterApp() {
         }
     }
 
-    fun runOp(label: String, op: () -> String) {
+    fun runOp(label: String, op: ((Float) -> Unit) -> String) {
         if (busy) return
         busy = true
+        canceled.set(false)
+        progress = null
         status = "$label…"
         scope.launch {
             val result = withContext(Dispatchers.IO) {
-                runCatching { op() }
+                runCatching { op { value -> progress = value } }
             }
             busy = false
-            status = result.fold(
-                onSuccess = { "✅ $label done → $it" },
-                onFailure = { "❌ $label failed: ${it.message ?: "error"}" }
-            )
+            progress = null
+            status = when {
+                result.isFailure && result.exceptionOrNull() is CancellationException ->
+                    "⏹ $label canceled"
+                result.isSuccess -> "✅ $label done → ${result.getOrNull()}"
+                else -> "❌ $label failed: ${result.exceptionOrNull()?.message ?: "error"}"
+            }
             if (result.isSuccess) {
                 Toast.makeText(context, "$label saved", Toast.LENGTH_SHORT).show()
             }
@@ -456,21 +479,22 @@ fun ConverterApp() {
                 }
 
                 GlassButton(label = "✂ Cut (lossless trim)", enabled = !busy) {
-                    val s = (startSec.toDoubleOrNull() ?: 0.0).toLong() * 1000
-                    val e = ((endSec.toDoubleOrNull() ?: 0.0).toLong() * 1000).let {
-                        if (it <= s) p.durationMs else it
-                    }
-                    runOp("Cut") { copyTrim(context, p.uri, s, e, p.isVideo) }
+                    val (s, e) = ConverterLogic.clampWindow(
+                        ConverterLogic.parseSecondsToMs(startSec) ?: 0L,
+                        ConverterLogic.parseSecondsToMs(endSec) ?: 0L,
+                        p.durationMs
+                    )
+                    runOp("Cut") { prog -> copyTrim(context, p.uri, s, e, p.isVideo, prog) { canceled.get() } }
                 }
                 Spacer(modifier = Modifier.height(10.dp))
 
                 if (p.isVideo) {
                     GlassButton(label = "🗜 Compress (H.264 ≤1280p)", enabled = !busy) {
-                        runOp("Compress") { compressVideo(context, p.uri, true) }
+                        runOp("Compress") { prog -> compressVideo(context, p.uri, true, p.durationMs, prog) { canceled.get() } }
                     }
                     Spacer(modifier = Modifier.height(10.dp))
                     GlassButton(label = "🎵 Extract audio → .m4a", enabled = !busy) {
-                        runOp("Extract") { extractAudio(context, p.uri) }
+                        runOp("Extract") { prog -> extractAudio(context, p.uri, p.durationMs, prog) { canceled.get() } }
                     }
                 }
             }
@@ -486,10 +510,30 @@ fun ConverterApp() {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(PicxyColors.PureBlack.copy(alpha = 0.6f)),
+                    .background(PicxyColors.PureBlack.copy(alpha = 0.7f))
+                    .clickable(enabled = false) {},
                 contentAlignment = Alignment.Center
             ) {
-                Text("Working…", style = MaterialTheme.typography.titleLarge, color = PicxyColors.PureWhite)
+                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(horizontal = 40.dp)) {
+                    Text("Working…", style = MaterialTheme.typography.titleLarge, color = PicxyColors.PureWhite)
+                    Spacer(modifier = Modifier.height(14.dp))
+                    LinearProgressIndicator(
+                        progress = { progress ?: 0f },
+                        modifier = Modifier.fillMaxWidth(),
+                        color = PicxyColors.PureWhite,
+                        trackColor = PicxyColors.SurfaceElevated
+                    )
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(PicxyColors.SurfaceElevated)
+                            .clickable { canceled.set(true) }
+                            .padding(horizontal = 26.dp, vertical = 10.dp)
+                    ) {
+                        Text("Cancel", color = PicxyColors.PureWhite, style = MaterialTheme.typography.labelLarge)
+                    }
+                }
             }
         }
     }
