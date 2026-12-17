@@ -191,7 +191,7 @@ private fun copyTrim(context: Context, src: Uri, startMs: Long, endMs: Long, isV
                 info.offset = 0
                 info.size = sampleSize
                 info.presentationTimeUs = sampleTime
-                info.flags = extractor.sampleFlags
+                info.flags = if (extractor.sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC != 0) MediaCodec.BUFFER_FLAG_KEY_FRAME else 0
                 muxer.writeSampleData(outTrack, buffer, info)
             }
         }
@@ -228,7 +228,7 @@ private fun extractAudio(context: Context, src: Uri): String {
         info.offset = 0
         info.size = size
         info.presentationTimeUs = extractor.sampleTime
-        info.flags = extractor.sampleFlags
+        info.flags = if (extractor.sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC != 0) MediaCodec.BUFFER_FLAG_KEY_FRAME else 0
         muxer.writeSampleData(outTrack, buffer, info)
         extractor.advance()
     }
@@ -344,7 +344,7 @@ private fun compressVideo(context: Context, src: Uri, isVideo: Boolean): String 
                 audioInfo.offset = 0
                 audioInfo.size = size
                 audioInfo.presentationTimeUs = extractor.sampleTime
-                audioInfo.flags = extractor.sampleFlags
+                audioInfo.flags = if (extractor.sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC != 0) MediaCodec.BUFFER_FLAG_KEY_FRAME else 0
                 muxer.writeSampleData(audioOutTrack, audioBuf, audioInfo)
             }
             extractor.advance()
