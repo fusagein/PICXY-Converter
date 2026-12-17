@@ -84,36 +84,62 @@ jobs:
           KEY_ALIAS: picxyconverter
           KEY_PASSWORD: picxyconverterpass
         run: |
-          gradle assembleDebug assembleRelease --stacktrace
+          gradle assembleDebug assembleRelease bundleRelease --stacktrace
           ls -lh app/build/outputs/apk/debug/ app/build/outputs/apk/release/
+
+      - name: Dependency vulnerability report (osv-scanner - non-blocking report)
+        continue-on-error: true
+        run: |
+          curl -fsSL -o /tmp/osv-scanner \
+            https://github.com/google/osv-scanner/releases/download/v1.9.0/osv-scanner_1.9.0_linux_amd64
+          chmod +x /tmp/osv-scanner
+          /tmp/osv-scanner -r . --format json > osv-report.json || true
+          /tmp/osv-scanner -r . || true
+
+      - name: Upload osv-scanner report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: osv-vulnerability-report
+          path: osv-report.json
+          if-no-files-found: ignore
 
       - name: Prepare Release Artifacts
         run: |
           mkdir -p release-apks
-          cp app/build/outputs/apk/release/app-release.apk release-apks/PICXY-Converter-v1.1.0-release.apk
-          cp app/build/outputs/apk/debug/app-debug.apk release-apks/PICXY-Converter-v1.1.0-debug.apk
+          cp app/build/outputs/apk/release/app-release.apk release-apks/PICXY-Converter-v1.2.0-release.apk
+          cp app/build/outputs/apk/debug/app-debug.apk release-apks/PICXY-Converter-v1.2.0-debug.apk
+          cp app/build/outputs/bundle/release/app-release.aab release-apks/PICXY-Converter-v1.2.0.aab
           ls -lh release-apks/
+
+      - name: Checksums (SHA-256)
+        run: |
+          cd release-apks
+          sha256sum *.apk *.aab 2>/dev/null | sort > SHA256SUMS.txt
+          cat SHA256SUMS.txt
 
       - name: Upload APK Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: PICXY-Converter-v1.1.0-APKs
-          path: release-apks/*.apk
+          name: PICXY-Converter-v1.2.0-APKs
+          path: release-apks/
 
-      - name: Publish GitHub Release v1.1.0
+      - name: Publish GitHub Release v1.2.0
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.1.0
-          name: "PICXY Converter v1.1.0 — PICXY Suite"
+          tag_name: v1.2.0
+          name: "PICXY Converter v1.2.0 — PICXY Suite"
           body: |
-            ## PICXY Converter v1.1.0 (PICXY Suite · Media)
+            ## PICXY Converter v1.2.0 (PICXY Suite · Media)
             - **Cut**: lossless stream-copy trimming of MP4/video via MediaExtractor + MediaMuxer
             - **Compress**: MediaCodec H.264 re-encode at lower resolution/bitrate
             - **Extract audio**: standalone M4A audio track from any video
             - **Metadata panel**: duration, resolution, bitrate, codec, size
-            **Install:** Download `PICXY-Converter-v1.1.0-release.apk` (signed & R8 minified).
+            **Install:** Download `PICXY-Converter-v1.2.0-release.apk` (signed & R8 minified).
           files: |
-            release-apks/PICXY-Converter-v1.1.0-release.apk
-            release-apks/PICXY-Converter-v1.1.0-debug.apk
+            release-apks/PICXY-Converter-v1.2.0-release.apk
+            release-apks/PICXY-Converter-v1.2.0-debug.apk
+            release-apks/PICXY-Converter-v1.2.0.aab
+            release-apks/SHA256SUMS.txt
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

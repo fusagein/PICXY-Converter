@@ -36,3 +36,28 @@ object ConverterLogic {
     fun outputFileName(kind: String, timestampMs: Long, ext: String): String =
         "PICXY_${kind}_$timestampMs.$ext"
 }
+
+data class QualityPreset(val label: String, val maxWidth: Int, val bitrate: Int) {
+    companion object {
+        val ALL = listOf(
+            QualityPreset("Small · 480p", 854, 800_000),
+            QualityPreset("Medium · 720p", 1280, 1_500_000),
+            QualityPreset("Large · 1080p", 1920, 3_000_000)
+        )
+    }
+}
+
+object ConverterPresets {
+    /** Even, aspect-preserving target size capped at [maxWidth]. */
+    fun targetDimensions(srcWidth: Int, srcHeight: Int, maxWidth: Int): Pair<Int, Int> {
+        if (srcWidth <= 0 || srcHeight <= 0) return 640 to 360
+        val capped = minOf(srcWidth, maxWidth)
+        val w = (capped / 2) * 2
+        val h = ((srcHeight.toLong() * w) / srcWidth / 2L).toInt().coerceAtLeast(2)
+        return w to h
+    }
+
+    /** Rough output size for a re-encode: bitrate × duration (video+audio overhead ~10%). */
+    fun estimateSizeBytes(bitrate: Int, durationMs: Long): Long =
+        ((bitrate.toLong() * durationMs) / 8_000L) + (bitrate.toLong() * durationMs / 80_000L)
+}

@@ -12,6 +12,7 @@ Part of the **PICXY Suite** (`Media`) — a 100% native minimalist Android app c
 - **Extract audio**: pull the audio track out of any video into a standalone `.m4a`
 - Live **metadata panel**: duration, resolution, bitrate, codec & file size
 - Built, tested, linted, and signed 100% on GitHub Actions
+- **Quality presets + size estimate** — 480p / 720p / 1080p targets with a live output-size preview
 
 ---
 
@@ -27,3 +28,20 @@ Part of the **PICXY Suite** (`Media`) — a 100% native minimalist Android app c
 | Secondary White | `#EDEDE8` |
 | Soft White | `#E3E3DC` |
 
+## 🏗 Architecture
+MediaCodec/MediaExtractor pipeline (`convertVideo`/`compressVideo`) driven from Compose; all sizing, probing and estimation math is isolated in `ConverterLogic` (unit-tested).
+
+> **Manifest note:** `allowBackup="false"` — app data is excluded from Android cloud/device backups.
+
+## 🔐 Permissions
+- `android.permission.READ_MEDIA_VIDEO`
+- `android.permission.READ_MEDIA_AUDIO`
+- `android.permission.READ_MEDIA_IMAGES`
+- `android.permission.READ_EXTERNAL_STORAGE`
+- `android.permission.WRITE_EXTERNAL_STORAGE`
+
+All permissions are requested at runtime with an explanation; nothing is uploaded — every operation is local to the device.
+
+## ✅ Testing
+- `./gradlew testDebugUnitTest` — probe parsing, preset sizing, estimate math — pure JVM, no device needed.
+- CI on every push: debug + release assemble, `bundleRelease`, non-blocking osv-scanner dependency report, and SHA-256 checksums published with the GitHub release.

@@ -249,7 +249,7 @@ private fun extractAudio(context: Context, src: Uri, durationMs: Long, onProgres
     return publish(context, outFile, ConverterLogic.outputFileName("Audio", System.currentTimeMillis(), "m4a"), "audio/mp4", false)
 }
 
-private fun compressVideo(context: Context, src: Uri, isVideo: Boolean, durationMs: Long, onProgress: (Float) -> Unit = {}, isCanceled: () -> Boolean = { false }): String {
+private fun compressVideo(context: Context, src: Uri, isVideo: Boolean, durationMs: Long, maxWidth: Int, bitrate: Int, onProgress: (Float) -> Unit = {}, isCanceled: () -> Boolean = { false }): String {
     require(isVideo) { "Compress is for video files" }
     val outFile = File(context.cacheDir, "compress_${System.currentTimeMillis()}.mp4")
     val extractor = MediaExtractor()
@@ -272,14 +272,13 @@ private fun compressVideo(context: Context, src: Uri, isVideo: Boolean, duration
 
     val width = inFormat.getInteger(MediaFormat.KEY_WIDTH)
     val height = inFormat.getInteger(MediaFormat.KEY_HEIGHT)
-    val outW = (minOf(width, 1280) / 2) * 2
-    val outH = ((height.toLong() * outW) / width / 2) * 2
+    val (outW, outH) = ConverterPresets.targetDimensions(width, height, maxWidth)
 
     val muxer = MediaMuxer(outFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
     val encoder = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
     val encFormat = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, outW, outH.toInt()).apply {
         setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
-        setInteger(MediaFormat.KEY_BIT_RATE, 1_200_000)
+        setInteger(MediaFormat.KEY_BIT_RATE, bitrate)
         setInteger(MediaFormat.KEY_FRAME_RATE, 30)
         setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
     }
@@ -395,6 +394,7 @@ fun ConverterApp() {
     var endSec by remember { mutableStateOf("") }
     var progress by remember { mutableStateOf<Float?>(null) }
     val canceled = remember { AtomicBoolean(false) }
+    var presetIdx by remember { mutableStateOf(1) }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u ->
         if (u != null) {
@@ -489,8 +489,34 @@ fun ConverterApp() {
                 Spacer(modifier = Modifier.height(10.dp))
 
                 if (p.isVideo) {
-                    GlassButton(label = "🗜 Compress (H.264 ≤1280p)", enabled = !busy) {
-                        runOp("Compress") { prog -> compressVideo(context, p.uri, true, p.durationMs, prog) { canceled.get() } }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        QualityPreset.ALL.forEachIndexed { i, preset ->
+                            val active = i == presetIdx
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(if (active) PicxyColors.PureWhite else PicxyColors.SurfaceElevated)
+                                    .clickable { presetIdx = i }
+                                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                            ) {
+                                Text(
+                                    preset.label,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (active) PicxyColors.PureBlack else PicxyColors.TextSecondary
+                                )
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    val preset = QualityPreset.ALL[presetIdx]
+                    Text(
+                        "Est. output \u2248 " + String.format(Locale.US, "%.1f MB", ConverterPresets.estimateSizeBytes(preset.bitrate, p.durationMs) / 1024.0 / 1024.0),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = PicxyColors.TextSecondary
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    GlassButton(label = "🗜 Compress (H.264 ${preset.label})", enabled = !busy) {
+                        runOp("Compress") { prog -> compressVideo(context, p.uri, true, p.durationMs, preset.maxWidth, preset.bitrate, prog) { canceled.get() } }
                     }
                     Spacer(modifier = Modifier.height(10.dp))
                     GlassButton(label = "🎵 Extract audio → .m4a", enabled = !busy) {
