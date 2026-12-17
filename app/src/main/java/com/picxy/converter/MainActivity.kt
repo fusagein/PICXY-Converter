@@ -378,8 +378,7 @@ fun ConverterApp() {
     var startSec by remember { mutableStateOf("0") }
     var endSec by remember { mutableStateOf("") }
 
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uris ->
-        val u = uris?.firstOrNull()
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u ->
         if (u != null) {
             context.contentResolver.takePersistableUriPermission(u, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
             picked = readInfo(context, u)
