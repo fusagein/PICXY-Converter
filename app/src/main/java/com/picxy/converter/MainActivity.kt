@@ -43,6 +43,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import com.picxy.converter.ui.glass.ProvideGlassBackdrop
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -54,6 +57,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.picxy.converter.ui.glass.GlassButton as LiquidButton
+import com.picxy.converter.ui.glass.GlassChip
 import com.picxy.converter.ui.theme.PicxyColors
 import com.picxy.converter.ui.theme.PicxyConverterTheme
 import kotlinx.coroutines.Dispatchers
@@ -88,7 +93,15 @@ class MainActivity : ComponentActivity() {
         )
         setContent {
             PicxyConverterTheme {
-                ConverterApp()
+                val picxyBackdrop = rememberLayerBackdrop {
+                    drawRect(PicxyColors.PureBlack)
+                    drawContent()
+                }
+                ProvideGlassBackdrop(picxyBackdrop) {
+                    Box(Modifier.fillMaxSize().layerBackdrop(picxyBackdrop)) {
+                        ConverterApp()
+                    }
+                }
             }
         }
     }
@@ -492,19 +505,11 @@ fun ConverterApp() {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         QualityPreset.ALL.forEachIndexed { i, preset ->
                             val active = i == presetIdx
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(if (active) PicxyColors.PureWhite else PicxyColors.SurfaceElevated)
-                                    .clickable { presetIdx = i }
-                                    .padding(horizontal = 12.dp, vertical = 8.dp)
-                            ) {
-                                Text(
-                                    preset.label,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (active) PicxyColors.PureBlack else PicxyColors.TextSecondary
-                                )
-                            }
+                            GlassChip(
+                                label = preset.label,
+                                onClick = { presetIdx = i },
+                                selected = active
+                            )
                         }
                     }
                     Spacer(modifier = Modifier.height(6.dp))
@@ -587,15 +592,10 @@ private fun NumField(label: String, value: String, onChange: (String) -> Unit, m
 
 @Composable
 private fun GlassButton(label: String, enabled: Boolean = true, onClick: () -> Unit) {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(if (enabled) PicxyColors.SurfaceElevated else PicxyColors.SurfaceDark)
-            .clickable(enabled = enabled) { onClick() }
-            .padding(vertical = 15.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(label, style = MaterialTheme.typography.labelLarge, color = if (enabled) PicxyColors.PureWhite else PicxyColors.TextMuted)
-    }
+    LiquidButton(
+        label = label,
+        onClick = onClick,
+        enabled = enabled,
+        modifier = Modifier.fillMaxWidth()
+    )
 }
